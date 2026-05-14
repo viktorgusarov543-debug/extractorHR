@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Экстрактор HR-отчета | Uplatforma</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-gradient: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%);
+            --card-bg: rgba(255, 255, 255, 0.96);
+            --primary: #6366f1;
+            --primary-hover: #4f46e5;
+            --success: #10b981;
+            --text-main: #0f172a;
+            --text-muted: #64748b;
+            --border: #e2e8f0;
+            --shadow: 0 12px 32px -8px rgba(0, 0, 0, 0.2);
+            --radius: 18px;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: 'Inter', system-ui, sans-serif;
+            background: var(--bg-gradient);
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+            color: var(--text-main);
+        }
+        .app-container {
+            width: 100%;
+            max-width: 980px;
+            background: var(--card-bg);
+            border-radius: var(--radius);
+            box-shadow: var(--shadow);
+            padding: 32px;
+            backdrop-filter: blur(12px);
+        }
+        .header { margin-bottom: 24px; text-align: center; }
+        .header h1 { font-size: 1.7rem; font-weight: 700; margin-bottom: 6px; background: linear-gradient(90deg, #4f46e5, #9333ea); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+        .header p { color: var(--text-muted); font-size: 0.9rem; }
+        .controls { display: flex; gap: 12px; margin-bottom: 18px; flex-wrap: wrap; }
+        .btn {
+            background: var(--primary); color: white; border: none; padding: 12px 18px; border-radius: 12px;
+            font-weight: 600; font-size: 0.9rem; cursor: pointer; transition: all 0.2s; display: flex; align-items: center; gap: 8px;
+            box-shadow: 0 4px 12px rgba(99, 102, 241, 0.25);
+        }
+        .btn:hover:not(:disabled) { background: var(--primary-hover); transform: translateY(-2px); }
+        .btn:disabled { background: #94a3b8; cursor: not-allowed; box-shadow: none; transform: none; }
+        .btn-copy { background: var(--success); box-shadow: 0 4px 12px rgba(16, 185, 129, 0.25); margin-left: auto; }
+        .btn-copy:hover:not(:disabled) { background: #059669; }
+        #status { margin: 8px 0 14px; font-size: 0.85rem; min-height: 1.2em; color: var(--text-muted); font-weight: 500; }
+        .output-wrapper {
+            background: #f8fafc; border: 1px solid var(--border); border-radius: 14px; padding: 16px;
+            max-height: 65vh; overflow-y: auto; box-shadow: inset 0 2px 8px rgba(0,0,0,0.04);
+        }
+        textarea {
+            width: 100%; min-height: 480px; padding: 14px; border: none; background: transparent;
+            font-family: 'JetBrains Mono', monospace; font-size: 0.88rem; line-height: 1.65;
+            resize: none; outline: none; color: #334155;
+        }
+        .hint { font-size: 0.75rem; color: #94a3b8; margin-top: 10px; text-align: right; }
+        .badge { display: inline-block; background: #e0e7ff; color: #3730a3; padding: 3px 8px; border-radius: 6px; font-size: 0.65rem; font-weight: 600; margin-left: 8px; vertical-align: middle; }
+        @media (max-width: 600px) {
+            .controls { flex-direction: column; } .btn-copy { margin: 8px 0 0 0; }
+            .app-container { padding: 18px; }
+        }
+        .output-wrapper::-webkit-scrollbar { width: 8px; }
+        .output-wrapper::-webkit-scrollbar-track { background: #f1f5f9; border-radius: 4px; }
+        .output-wrapper::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+        .output-wrapper::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+    </style>
+</head>
+<body>
+    <div class="app-container">
+        <div class="header">
+            <h1>📊 Экстрактор HR-отчета</h1>
+            <p>Детерминированный парсинг • Локальная обработка • Чистый формат вывода</p>
+        </div>
+        
+        <div class="controls">
+            <button id="openBtn" class="btn">
+                <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 16V4m0 0l-4 4m4-4l4 4M4 14h16m-2 4H6a2 2 0 01-2-2v-6a2 2 0 012-2h12a2 2 0 012 2v6a2 2 0 01-2 2z"/></svg>
+                Открыть анкету
+            </button>
+            <button id="copyBtn" class="btn btn-copy" disabled>
+                <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
+                Копировать результат
+            </button>
+            <input type="file" id="fileInput" accept=".pdf" hidden>
+        </div>
+        <div id="status"></div>
+        <div class="output-wrapper">
+            <textarea id="output" readonly placeholder="Нажмите «Открыть анкету» и выберите PDF-файл..."></textarea>
+        </div>
+        <div class="hint">Данные обрабатываются локально в браузере. Не отправляются на сервер. <span class="badge">v4.0</span></div>
+    </div>
+
+    <script>
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+        const openBtn = document.getElementById('openBtn');
+        const copyBtn = document.getElementById('copyBtn');
+        const fileInput = document.getElementById('fileInput');
+        const outputArea = document.getElementById('output');
+        const statusEl = document.getElementById('status');
+
+        openBtn.addEventListener('click', () => fileInput.click());
+        fileInput.addEventListener('change', handleFile);
+        copyBtn.addEventListener('click', () => {
+            outputArea.select();
+            document.execCommand('copy');
+            statusEl.textContent = '✅ Результат скопирован в буфер обмена!';
+            setTimeout(() => { statusEl.textContent = ''; }, 2500);
+        });
+
+        async function handleFile(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+            
+            openBtn.disabled = true;
+            copyBtn.disabled = true;
+            statusEl.textContent = '⏳ Чтение и очистка структуры PDF...';
+            outputArea.value = '';
+
+            try {
+                const arrayBuffer = await file.arrayBuffer();
+                const pdf = await pdfjsLib.getDocument({data: arrayBuffer}).promise;
+                let rawText = '';
+
+                for (let i = 1; i <= pdf.numPages; i++) {
+                    const page = await pdf.getPage(i);
+                    const content = await page.getTextContent();
+                    rawText += content.items.map(item => item.str).join(' ') + '\n';
+                }
+
+                const result = parseReport(rawText);
+                outputArea.value = result;
+                copyBtn.disabled = false;
+                statusEl.textContent = '✅ Успешно извлечено и отформатировано!';
+            } catch (err) {
+                console.error(err);
+                outputArea.value = `❌ Ошибка парсинга: ${err.message}`;
+                statusEl.textContent = '⚠️ Не удалось обработать файл.';
+            } finally {
+                openBtn.disabled = false;
+            }
+        }
+
+        function parseReport(rawText) {
+            // 1. Агрессивная очистка от артефактов PDF.js
+            let clean = rawText
+                // Удаляем склейку футера+хедера (ООО... + Индивидуальный отчет... + Опросник пройден...)
+                .replace(/ООО\s*Ю\s*Платформа[\s\S]*?Опросник\s*пройден\s*\d{2}\.\d{2}\.\d{4}/gi, '')
+                // Удаляем остаточные футеры
+                .replace(/ООО\s*Ю\s*Платформа\s*\d{4}\s*\d{4}\s*©\s*все\s*права\s*защищены/gi, '')
+                // Удаляем технические блоки
+                .replace(/Страница технической информации[\s\S]*$/i, '')
+                // Нормализуем пробелы и переносы
+                .replace(/\s{2,}/g, ' ')
+                .replace(/\n\s*\n/g, '\n')
+                .trim();
+
+            // 2. Метаданные
+            const rName = clean.match(/Респондент\s+([A-Za-zА-Яа-яЁё\s\-]{2,50})/i)?.[1]?.trim() || 'NA';
+            const rDate = clean.match(/Опросник пройден\s+(\d{2}\.\d{2}\.\d{4})/i)?.[1] || 'NA';
+
+            // 3. Стиль заполнения
+            const styleMatch = clean.match(/Установка на согласие\s+(\d+).*?Последовательность\s+(\d+)/i);
+            const sSoglasie = styleMatch?.[1] || 'NA';
+            const sPosledov = styleMatch?.[2] || 'NA';
+            const descSoglasie = 'Ответы не подвержены социальной желательности. Это говорит о том, что в ответах не прослеживается желание выглядеть предпочтительнее в глазах окружающих.';
+            const descPosledov = 'Это показатель того, как человек себя воспринимает, истинная и не подвергающаяся никаким сомнениям правда.';
+
+            // 4. Главные шкалы
+            const mainMatch = clean.match(/(\d)\s+(\d)\s+(\d)\s+(\d)\s+(\d)\s+1\s+2\s+3\s+4\s+5\s+6\s+7\s+8\s+9\s+10\s+Интегральная оценка/i);
+            const m = mainMatch ? [mainMatch[1], mainMatch[2], mainMatch[3], mainMatch[4], mainMatch[5]] : ['NA','NA','NA','NA','NA'];
+            
+            const mainDescs = [
+                'Успешное рабочее поведение связано с уровнем когнитивных способностей респондента. Уровень способностей определяет, насколько хорошо респондент способен анализировать, обрабатывать и запоминать информацию, концентрироваться, рассуждать логически и решать проблемы. Когнитивные способности важны для успешного освоения новых профессиональных навыков, приобретения знаний и развития карьеры.',
+                'Оценка характеризует успешное рабочее поведение респондента, которое проявляется в анализе информации по проблеме, прояснении деталей, принятии возможных решений на основе объективных данных; актуализации своих экспертных знаний необходимых для решения рабочих проблем; преодолении барьеров и улучшении рабочей ситуации в корне; генерации новых идей и радикальных решений; разработке перспективных стратегий и видения будущего.',
+                'Оценка характеризует успешное рабочее поведение респондента, которое проявляется в эффективном построении отношений с другими людьми и развитии деловых связей; проявлении инициативы в коммуникации; способности склонить людей и заставить их прислушаться к своей точке зрения; проявлении лидерского поведения и руководящих качеств; воодушевлении и мобилизации для достижения целей других людей; способности принимать решения и брать ответственность.',
+                'Оценка характеризует успешное рабочее поведение респондента, которое проявляется в проявлении уверенности в себе и стрессоустойчивости; способности работать "под давлением" и сохранять спокойствие; урегулировании конфликтов и спорных ситуаций; сохранении оптимизма и адаптации к неожиданным изменениям в рабочих ситуациях; работе в команде и привлечении других людей к принятию окончательных решений; понимании ценности других людей в своем рабочем окружении.',
+                'Оценка характеризует успешное рабочее поведение респондента, которое проявляется в соблюдении сроков выполнения задач и доведения их до конечного результата; контроле за ходом исполнения задач, выявлении отклонений и ошибок в работе; организованном подходе к работе и соблюдении высокого качества результатов; эффективном построении планов и установке приоритетов задачам; инициативности в работе и приложении усилий для достижения результата; предприимчивом подходе и выявлении потенциальных возможностей для развития компании.'
+            ];
+
+            // 5. Подшкалы (36 шт.)
+            const subTitles = [
+                "Исследует информацию", "Развивает свою экспертность", "Генерирует идеи",
+                "Идентифицирует факты", "Мыслит практически", "Видит возможные альтернативы",
+                "Извлекает смысл из данных", "Раскрывает суть проблемы", "Намечает стратегические направления",
+                "Выдерживает график", "Структурирует исполнение задач", "Действует", "Контролирует",
+                "Следует деловой этике", "Создает возможности", "Придерживается стандартов",
+                "Выполняет задачи", "Движется к цели", "Взаимодействует с людьми", "Убеждает",
+                "Принимает решения", "Налаживает контакт", "Внятно излагает", "Руководит",
+                "Вызывает восхищение", "Бросает вызов", "Заряжает верой в успех", "Уверен в себе",
+                "Держит удар", "Понимает состояние другого человека", "Проявляет самообладание",
+                "Использует обратную связь", "Работает в команде", "Улаживает конфликтные ситуации",
+                "Справляется с изменениями", "Ценит других людей"
+            ];
+            const subResults = {};
+            subTitles.forEach((title, i) => {
+                const idx = clean.indexOf(title);
+                if (idx === -1) { subResults[title] = 'NA'; subResults[`${title}_desc`] = 'NA'; return; }
+                
+                const nextTitle = subTitles[i+1] || 'Подходящее рабочее окружение';
+                let endIdx = clean.indexOf(nextTitle, idx + title.length);
+                if (endIdx === -1) endIdx = clean.length;
+                
+                const chunk = clean.substring(idx + title.length, endIdx).trim();
+                const numMatch = chunk.match(/^(\d{1,2})\b/);
+                if (!numMatch) { subResults[title] = 'NA'; subResults[`${title}_desc`] = 'NA'; return; }
+                
+                const num = parseInt(numMatch[1]);
+                const desc = chunk.substring(numMatch[0].length).replace(/^[\s\-\.\:,;]+/, '').trim();
+                subResults[title] = (num >= 1 && num <= 10) ? `[${title}=${num}]` : 'NA';
+                subResults[`${title}_desc`] = desc || 'NA';
+            });
+
+            // 6. Рабочее окружение (строго 1 вхождение)
+            const envMarker = 'Вероятность достижения успеха будет выше в рабочем окружении, где...';
+            const envStart = clean.indexOf(envMarker);
+            let envText = '';
+            if (envStart !== -1) {
+                // Берем всё после маркера до конца или до следующего артефакта
+                let endEnv = clean.indexOf('ООО Ю Платформа', envStart);
+                if (endEnv === -1) endEnv = clean.length;
+                
+                envText = clean.substring(envStart + envMarker.length, endEnv).trim();
+                // Гарантируем удаление дубликатов маркера из извлеченного текста
+                envText = envText.replace(new RegExp(envMarker.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g'), '').trim();
+                // Восстанавливаем абзацы
+                envText = envText.replace(/\s+(есть возможность|сотрудники|работа предполагает|рабочий ритм|цель и|рабочий процесс|процессы принятия)/g, '\n$1').trim();
+            } else {
+                envText = 'NA';
+            }
+
+            // 7. Сборка строгого формата
+            let out = `Индивидуальный отчет по результатам диагностики рабочего поведения\n`;
+            out += `Респондент: ${rName}\n`;
+            out += `Опросник пройден: ${rDate}\n\n`;
+
+            out += `Модель успешного рабочего поведения\n`;
+            ['Работа с информацией', 'Анализ рабочих проблем и разработка решений', 'Взаимодействие с людьми и лидерство', 'Эмоциональная устойчивость, адаптация и командная работа', 'Координация действий и достижение результата'].forEach((k, i) => {
+                out += `[${k}=${m[i]}]\n${mainDescs[i]}\n\n`;
+            });
+
+            out += `Характеристика стиля заполнения опросника\n`;
+            out += `[Установка на согласие=${sSoglasie}]\n${descSoglasie}\n\n`;
+            out += `[Последовательность=${sPosledov}]\n${descPosledov}\n\n`;
+
+            const sections = [
+                {title: 'Анализ и исследование проблем, разработка решений', keys: subTitles.slice(0,9)},
+                {title: 'Координация действий и достижение результата', keys: subTitles.slice(9,18)},
+                {title: 'Взаимодействие с людьми и лидерство', keys: subTitles.slice(18,27)},
+                {title: 'Эмоциональная устойчивость, адаптация и командная работа', keys: subTitles.slice(27,36)}
+            ];
+
+            sections.forEach(sec => {
+                out += `${sec.title}\n`;
+                sec.keys.forEach(k => {
+                    out += `${subResults[k]}\n${subResults[`${k}_desc`]}\n\n`;
+                });
+            });
+
+            out += `Подходящее рабочее окружение\n`;
+            out += `Вероятность достижения успеха будет выше в рабочем окружении, где...\n${envText}`;
+
+            return out;
+        }
+    </script>
+</body>
+</html>
