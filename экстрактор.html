@@ -151,18 +151,36 @@
         }
 
         function parseReport(rawText) {
-            // 1. Агрессивная очистка от артефактов PDF.js
+            // 1. Очистка от артефактов PDF.js (без обработки футеров и хедеров)
             let clean = rawText
-                // Удаляем склейку футера+хедера (ООО... + Индивидуальный отчет... + Опросник пройден...)
-                .replace(/ООО\s*Ю\s*Платформа[\s\S]*?Опросник\s*пройден\s*\d{2}\.\d{2}\.\d{4}/gi, '')
-                // Удаляем остаточные футеры
-                .replace(/ООО\s*Ю\s*Платформа\s*\d{4}\s*\d{4}\s*©\s*все\s*права\s*защищены/gi, '')
-                // Удаляем технические блоки
-                .replace(/Страница технической информации[\s\S]*$/i, '')
                 // Нормализуем пробелы и переносы
                 .replace(/\s{2,}/g, ' ')
                 .replace(/\n\s*\n/g, '\n')
                 .trim();
+            
+            // Исключаем страницы с футерами/хедерами по номерам страниц
+            const lines = clean.split('\n');
+            const filteredLines = [];
+            let skipUntilNextContent = false;
+            
+            for (let i = 0; i < lines.length; i++) {
+                const line = lines[i].trim();
+                
+                // Пропускаем строки, содержащие только информацию из футера/хедера
+                if (/^ООО\s*Ю\s*Платформа/i.test(line)) continue;
+                if (/^Страница технической информации/i.test(line)) continue;
+                if (/^\d{4}\s*\d{4}\s*©\s*все\s*права\s*защищены/i.test(line)) continue;
+                if (/^Индивидуальный отчет.*Опросник пройден/i.test(line) && line.length < 100) continue;
+                
+                // Пропускаем номера страниц
+                if (/^\s*\d+\s*$/.test(line) && line.length < 5) continue;
+                
+                if (line) {
+                    filteredLines.push(line);
+                }
+            }
+            
+            clean = filteredLines.join('\n');
 
             // 2. Метаданные
             const rName = clean.match(/Респондент\s+([A-Za-zА-Яа-яЁё\s\-]{2,50})/i)?.[1]?.trim() || 'NA';
@@ -225,19 +243,15 @@
             const envStart = clean.indexOf(envMarker);
             let envText = '';
             if (envStart !== -1) {
-                // Берем всё после маркера до конца или до следующего артефакта
-                let endEnv = clean.indexOf('ООО Ю Платформа', envStart);
-                if (endEnv === -1) endEnv = clean.length;
-                
-                envText = clean.substring(envStart + envMarker.length, endEnv).trim();
+                // Берем всё после маркера до конца текста (футеры уже удалены на этапе фильтрации)
+                envText = clean.substring(envStart + envMarker.length).trim();
                 // Гарантируем удаление дубликатов маркера из извлеченного текста
-                envText = envText.replace(new RegExp(envMarker.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g'), '').trim();
+                envText = envText.replace(new RegExp(envMarker.replace(/[.*+?^${}()|[\\]\\]/g, '\\$&'), 'g'), '').trim();
                 // Восстанавливаем абзацы
                 envText = envText.replace(/\s+(есть возможность|сотрудники|работа предполагает|рабочий ритм|цель и|рабочий процесс|процессы принятия)/g, '\n$1').trim();
             } else {
                 envText = 'NA';
             }
-
             // 7. Сборка строгого формата
             let out = `Индивидуальный отчет по результатам диагностики рабочего поведения\n`;
             out += `Респондент: ${rName}\n`;
